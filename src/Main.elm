@@ -65,6 +65,7 @@ type alias Data =
     , years : Dict.Dict String Int
     , conflicts : List Conflict
     , sourceChr : String
+    , series : Dict.Dict String String
     }
 
 
@@ -145,6 +146,8 @@ type alias UIState =
     , showHidden : Bool
     , expanded : Set String
     , selectedBar : Maybe String
+    , collapse : Bool
+    , series : Dict.Dict String String
     }
 
 
@@ -177,6 +180,7 @@ type Msg
     | SetYearFrom Int
     | SetYearTo Int
     | SelectBar String
+    | ToggleCollapse
     | ToggleHidden
     | ToggleExpand String
     | NoOp
@@ -212,6 +216,7 @@ dataDecoder =
         |> andMap (D.field "years" (D.dict D.int))
         |> andMap (D.field "conflicts" (D.list conflictDecoder))
         |> andMap (D.field "source_chr" D.string)
+        |> andMap (D.field "series" (D.dict D.string))
 
 
 coverageDecoder : D.Decoder Coverage
@@ -264,7 +269,7 @@ update msg model =
                 fromUrl =
                     parseQuery model.url data.conflicts (yearBounds data)
             in
-            ( { model | state = Loaded data { hover = noHover, selected = fromUrl.selected, countries = fromUrl.countries, chamber = fromUrl.chamber, scope = fromUrl.scope, includeAlt = fromUrl.includeAlt, groupBy = fromUrl.groupBy, viewMode = fromUrl.viewMode, yearFrom = fromUrl.yearFrom, yearTo = fromUrl.yearTo, showHidden = False, expanded = Set.empty, selectedBar = fromUrl.selectedBar } }
+            ( { model | state = Loaded data { hover = noHover, selected = fromUrl.selected, countries = fromUrl.countries, chamber = fromUrl.chamber, scope = fromUrl.scope, includeAlt = fromUrl.includeAlt, groupBy = fromUrl.groupBy, viewMode = fromUrl.viewMode, yearFrom = fromUrl.yearFrom, yearTo = fromUrl.yearTo, showHidden = False, expanded = Set.empty, selectedBar = fromUrl.selectedBar, collapse = fromUrl.collapse, series = data.series } }
             , Cmd.none
             )
 
@@ -310,6 +315,9 @@ update msg model =
         SetYearTo y ->
             updateUI True (\ui -> { ui | yearTo = Basics.max y ui.yearFrom }) model
 
+        ToggleCollapse ->
+            updateUI True (\ui -> { ui | collapse = not ui.collapse }) model
+
         SelectBar name ->
             updateUI True
                 (\ui ->
@@ -340,7 +348,7 @@ update msg model =
                         fromUrl =
                             parseQuery url data.conflicts (yearBounds data)
                     in
-                    ( { model | url = url, state = Loaded data { ui | selected = fromUrl.selected, countries = fromUrl.countries, chamber = fromUrl.chamber, scope = fromUrl.scope, includeAlt = fromUrl.includeAlt, groupBy = fromUrl.groupBy, viewMode = fromUrl.viewMode, yearFrom = fromUrl.yearFrom, yearTo = fromUrl.yearTo, selectedBar = fromUrl.selectedBar } }
+                    ( { model | url = url, state = Loaded data { ui | selected = fromUrl.selected, countries = fromUrl.countries, chamber = fromUrl.chamber, scope = fromUrl.scope, includeAlt = fromUrl.includeAlt, groupBy = fromUrl.groupBy, viewMode = fromUrl.viewMode, yearFrom = fromUrl.yearFrom, yearTo = fromUrl.yearTo, selectedBar = fromUrl.selectedBar, collapse = fromUrl.collapse } }
                     , Cmd.none
                     )
 
@@ -443,6 +451,13 @@ buildQuery ui =
         ++ String.fromInt ui.yearFrom
         ++ "&to="
         ++ String.fromInt ui.yearTo
+        ++ "&collapse="
+        ++ (if ui.collapse then
+                "1"
+
+            else
+                "0"
+           )
         ++ "&bar="
         ++ Url.percentEncode (Maybe.withDefault "" ui.selectedBar)
         ++ "&sel="
@@ -506,7 +521,7 @@ applyYears from to data =
 
 {-| Read metric + selection + sticky countries back out of the URL, keeping
 only names/countries that exist in the loaded data. -}
-parseQuery : Url -> List Conflict -> ( Int, Int ) -> { chamber : Chamber, scope : Scope, includeAlt : Bool, groupBy : GroupBy, viewMode : ViewMode, yearFrom : Int, yearTo : Int, selectedBar : Maybe String, selected : Set String, countries : Set String }
+parseQuery : Url -> List Conflict -> ( Int, Int ) -> { chamber : Chamber, scope : Scope, includeAlt : Bool, groupBy : GroupBy, viewMode : ViewMode, yearFrom : Int, yearTo : Int, collapse : Bool, selectedBar : Maybe String, selected : Set String, countries : Set String }
 parseQuery url conflicts ( yearLo, yearHi ) =
     let
         params =
@@ -567,6 +582,7 @@ parseQuery url conflicts ( yearLo, yearHi ) =
             Bars
     , yearFrom = Basics.min rawFrom rawTo
     , yearTo = Basics.max rawFrom rawTo
+    , collapse = Dict.get "collapse" params == Just "1"
     , selectedBar =
         case Dict.get "bar" params |> Maybe.andThen Url.percentDecode of
             Just "" ->
@@ -641,9 +657,20 @@ scopeFromParam s =
 -- METRIC HELPERS
 
 
-metricValue : Chamber -> Scope -> Bool -> Conflict -> Int
-metricValue chamber scope includeAlt c =
-    List.length (resolutions chamber scope includeAlt c)
+{-| Count symbols, or — when collapsing repeats — the distinct recurring series
+they belong to (a symbol with no known series counts as its own). -}
+countSeries : Bool -> Dict.Dict String String -> List String -> Int
+countSeries collapse series syms =
+    if collapse then
+        syms |> List.map (\s -> Dict.get s series |> Maybe.withDefault s) |> Set.fromList |> Set.size
+
+    else
+        List.length syms
+
+
+metricValue : Bool -> Dict.Dict String String -> Chamber -> Scope -> Bool -> Conflict -> Int
+metricValue collapse series chamber scope includeAlt c =
+    resolutions chamber scope includeAlt c |> List.map Tuple.second |> countSeries collapse series
 
 
 {-| Resolution symbols to show/count for the current chamber + scope +
@@ -776,6 +803,7 @@ viewBody model =
                      , chamberToggle ui.chamber
                      , scopeToggle ui.scope
                      , altToggle ui.includeAlt
+                     , collapseToggle ui.collapse
                      , yearSlider (yearBounds data) ui.yearFrom ui.yearTo
                      ]
                         ++ (case ui.viewMode of
@@ -878,11 +906,11 @@ barChart : Data -> UIState -> Html Msg
 barChart data ui =
     let
         countByChamber syms =
-            List.length (List.filter (inChamber ui.chamber) syms)
+            List.filter (inChamber ui.chamber) syms |> countSeries ui.collapse ui.series
 
         chartBars =
             data.countryTotals
-                |> List.map (\c -> ( c.country, metricValue ui.chamber ui.scope ui.includeAlt c, colorFor c.country ))
+                |> List.map (\c -> ( c.country, metricValue ui.collapse ui.series ui.chamber ui.scope ui.includeAlt c, colorFor c.country ))
 
         otherBars =
             data.otherStates
@@ -994,15 +1022,40 @@ barDetail data ui =
             let
                 res =
                     barResolutions data ui name
+
+                seriesRows =
+                    res
+                        |> List.foldr (\( _, s ) acc -> Dict.update (Dict.get s ui.series |> Maybe.withDefault s) (\m -> Just (1 + Maybe.withDefault 0 m)) acc) Dict.empty
+                        |> Dict.toList
+                        |> List.sortBy (\( _, n ) -> -n)
+
+                heading =
+                    if ui.collapse then
+                        name ++ " — " ++ String.fromInt (List.length seriesRows) ++ " recurring series (" ++ String.fromInt (List.length res) ++ " resolutions)"
+
+                    else
+                        name ++ " — " ++ String.fromInt (List.length res) ++ " resolution(s)"
+
+                body =
+                    if ui.collapse then
+                        List.map
+                            (\( title, n ) ->
+                                div [ A.style "padding" "1px 0" ]
+                                    [ text title
+                                    , span [ A.style "color" "#888" ] [ text (" ×" ++ String.fromInt n) ]
+                                    ]
+                            )
+                            seriesRows
+
+                    else
+                        List.map resolutionItem (List.take 300 res)
             in
             div [ A.style "margin" "0.8rem 0 0", A.style "padding" "0.6rem 0.8rem", A.style "background" "#f7f9fc", A.style "border" "1px solid #e2e8f0", A.style "border-radius" "4px" ]
                 [ div [ A.style "display" "flex", A.style "justify-content" "space-between", A.style "align-items" "baseline", A.style "margin-bottom" "0.4rem" ]
-                    [ span [ A.style "font-weight" "600", A.style "font-size" "0.9rem" ]
-                        [ text (name ++ " — " ++ String.fromInt (List.length res) ++ " resolution(s)") ]
+                    [ span [ A.style "font-weight" "600", A.style "font-size" "0.9rem" ] [ text heading ]
                     , span [ HE.onClick (SelectBar name), A.style "cursor" "pointer", A.style "color" "#888", A.style "font-size" "0.85rem" ] [ text "close ✕" ]
                     ]
-                , div [ A.style "font-size" "0.8rem", A.style "column-width" "230px" ]
-                    (List.map resolutionItem (List.take 300 res))
+                , div [ A.style "font-size" "0.8rem", A.style "column-width" "230px" ] body
                 ]
 
 
@@ -1171,6 +1224,15 @@ altToggle on =
         [ span [ A.style "color" "#555", A.style "font-size" "0.85rem", A.style "margin-right" "4px" ] [ text "Wording:" ]
         , pillButton (not on) ToggleAlt "Condemned only"
         , pillButton on ToggleAlt "+ deplored / denounced"
+        ]
+
+
+collapseToggle : Bool -> Html Msg
+collapseToggle on =
+    div [ A.style "display" "flex", A.style "gap" "6px", A.style "align-items" "center", A.style "margin" "0.5rem 0" ]
+        [ span [ A.style "color" "#555", A.style "font-size" "0.85rem", A.style "margin-right" "4px" ] [ text "Repeats:" ]
+        , pillButton (not on) ToggleCollapse "Every resolution"
+        , pillButton on ToggleCollapse "Collapse recurring series"
         ]
 
 
@@ -1381,11 +1443,11 @@ xScale killed =
     margin.left + t * plotW
 
 
-yMax : Chamber -> Scope -> Bool -> List Conflict -> Float
-yMax chamber scope includeAlt conflicts =
+yMax : Bool -> Dict.Dict String String -> Chamber -> Scope -> Bool -> List Conflict -> Float
+yMax collapse series chamber scope includeAlt conflicts =
     conflicts
         |> List.filter (not << isCategory)
-        |> List.map (metricValue chamber scope includeAlt >> toFloat)
+        |> List.map (metricValue collapse series chamber scope includeAlt >> toFloat)
         |> List.maximum
         |> Maybe.withDefault 1
         |> (\m -> Basics.max 1 (m * 1.08))
@@ -1400,7 +1462,7 @@ chart : List Conflict -> UIState -> Svg Msg
 chart conflicts ui =
     let
         top =
-            yMax ui.chamber ui.scope ui.includeAlt conflicts
+            yMax ui.collapse ui.series ui.chamber ui.scope ui.includeAlt conflicts
     in
     svg
         [ S.viewBox ("0 0 " ++ String.fromFloat width ++ " " ++ String.fromFloat height)
@@ -1501,7 +1563,7 @@ dot ui top c =
                             "0.12"
 
         value =
-            metricValue ui.chamber ui.scope ui.includeAlt c
+            metricValue ui.collapse ui.series ui.chamber ui.scope ui.includeAlt c
 
         category =
             isCategory c
@@ -1596,7 +1658,7 @@ hoverLabel ui top hovered =
                         xScale c.killed
 
                 y =
-                    Basics.max margin.top (yScale top (metricValue ui.chamber ui.scope ui.includeAlt c))
+                    Basics.max margin.top (yScale top (metricValue ui.collapse ui.series ui.chamber ui.scope ui.includeAlt c))
 
                 anchor =
                     if x > margin.left + plotW * 0.6 then
@@ -1811,7 +1873,7 @@ otherChip ui data =
             otherCategory data
 
         n =
-            metricValue ui.chamber ui.scope ui.includeAlt cat
+            metricValue ui.collapse ui.series ui.chamber ui.scope ui.includeAlt cat
 
         active =
             Set.member cat.name ui.selected

@@ -645,6 +645,66 @@ def other_groups(get_text):
     return sorted(((lab, sorted(syms)) for lab, syms in groups.items()), key=lambda x: -len(x[1]))
 
 
+SERIES_DIR = os.path.join(os.path.dirname(__file__), ".cache", "series")
+
+
+def prep_series(thresh=20):
+    """Write one input file per counted entity (country / other-state / group)
+    with >= `thresh` resolutions, each a list of {symbol, condemn-snippet}, for
+    the per-entity LLM series-titling pass. The LLM writes <name>.verdict.json
+    ({symbol: canonical series title}); series_map() consumes those."""
+    import chr_docs
+
+    data = json.load(open(os.path.join(os.path.dirname(__file__), "..", "data.json")))
+    ents = {}
+    for c in data["country_totals"]:
+        ents[c["country"]] = set(c["state"]) | set(c["about"]) | set(c["alt"])
+    for name, syms in data["other_states"].items():
+        ents.setdefault("state:" + name, set()).update(syms)
+    for name, syms in data["other_groups"]:
+        ents.setdefault("grp:" + name, set()).update(syms)
+
+    text = {}
+    for y, t, s in (
+        sc_condemnations.load_entries()
+        + ga_condemnations.load_entries()
+        + ga_docs.load_entries()
+        + hrc_docs.load_entries()
+        + chr_docs.load_entries()
+    ):
+        text[s] = t
+
+    def snip(s):
+        m = re.search(r"(.{0,80}[Cc]ondemn\w*.{0,160})", clauses(text.get(s, "")))
+        return re.sub(r"\s+", " ", (m.group(1) if m else clauses(text.get(s, ""))[:200])).strip()
+
+    os.makedirs(SERIES_DIR, exist_ok=True)
+    n = 0
+    for name, syms in ents.items():
+        if len(syms) < thresh:
+            continue
+        key = re.sub(r"[^A-Za-z0-9]+", "_", name)[:40]
+        rows = [{"symbol": s, "text": snip(s)} for s in sorted(syms)]
+        json.dump(rows, open(os.path.join(SERIES_DIR, key + ".json"), "w"), ensure_ascii=False)
+        n += 1
+    print(f"{n} entities (>= {thresh} resolutions) -> series-input files in {SERIES_DIR}")
+
+
+def series_map():
+    """symbol -> canonical series title, so the UI can optionally collapse the
+    annual repeats of a recurring resolution into one. Built by the per-entity
+    LLM titling pass (verdict files in .cache/series/)."""
+    out = {}
+    for vf in sorted(glob.glob(os.path.join(SERIES_DIR, "*.verdict.json"))):
+        try:
+            for sym, title in json.load(open(vf)).items():
+                if sym not in out and isinstance(title, str) and title.strip():
+                    out[sym] = title.strip()
+        except (ValueError, OSError):
+            continue
+    return out
+
+
 def off_chart_symbols():
     """(strict, alt) symbol lists of condemnation resolutions whose target is
     NOT a charted country — other states, non-state actors, or no specific
@@ -679,4 +739,5 @@ if __name__ == "__main__":
         "merge_chr_about": merge_chr_about,
         "prep_palestine": prep_palestine,
         "merge_palestine": merge_palestine,
+        "prep_series": prep_series,
     }[cmd]()

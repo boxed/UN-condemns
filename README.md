@@ -45,12 +45,20 @@ app loads at runtime.
 - **Click any bar** (country, other state, or group) to list the actual
   resolutions behind it below the chart, each linking to its document; the
   selection is stored in the URL (`bar=`) so it's shareable.
+- **Collapse recurring series** (toggle, default off): the UN re-adopts the same
+  resolution every year (Israel alone has ~6–8 annual resolutions — settlements,
+  the Golan, Palestinian self-determination…). With this on, each recurring
+  series counts once instead of once-per-year, so Israel drops from ~198 to ~30
+  distinct resolutions and the ranking reflects *distinct* condemnations rather
+  than annual repetition. An LLM assigns each resolution a canonical series
+  title (per counted country/group); the detail panel then lists the series with
+  their repeat counts.
 - In the **scatter**, an **"Other"** marker (top-left gutter, off the deaths
   scale) shows the same no-charted-country total as a single point. (Notably the
   UN has never condemned China by name, and condemns Russia only via the GA/HRC —
   the SC is vetoed.)
 - All of those plus the selection and sticky countries are stored in the URL
-  query (`?view=…&chamber=…&scope=…&alt=…&group=…&from=…&to=…&bar=…&sel=…&cty=…`), so copying the page
+  query (`?view=…&chamber=…&scope=…&alt=…&group=…&from=…&to=…&collapse=…&bar=…&sel=…&cty=…`), so copying the page
   link **shares the exact view**.
 
 ## Data sources
@@ -188,6 +196,11 @@ python3 -m venv .venv
 .venv/bin/python scrapers/classify.py merge_chr_about   # CHR situation/about map
 .venv/bin/python scrapers/classify.py merge_palestine   # Palestinian-side condemnations
 .venv/bin/python scrapers/scrape.py               # writes data.json (incl. coverage)
+# Optional "collapse recurring series" support: one LLM pass per counted entity
+# assigns each resolution a canonical series title (so annual repeats collapse).
+.venv/bin/python scrapers/classify.py prep_series       # per-entity series-title batches
+#   LLM writes <name>.verdict.json {symbol: title} into .cache/series/, then:
+.venv/bin/python scrapers/scrape.py               # re-run to fold "series" into data.json
 ```
 
 The first run downloads the SC corpus (~8 MB), the GA repo (~115 MB), and

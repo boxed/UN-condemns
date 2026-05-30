@@ -223,6 +223,7 @@ def main():
         "other_groups": other_groups,
         "country_totals": country_totals,
         "years": years,
+        "series": classify.series_map(),
         "conflicts": out,
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
