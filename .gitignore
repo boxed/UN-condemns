@@ -1,0 +1,8 @@
+elm-stuff/
+.venv/
+__pycache__/
+*.pyc
+scrapers/.cache/
+
+# Built by build.sh / CI from src/Main.elm
+/elm.js
