@@ -562,7 +562,7 @@ _OTHER_THEMES = [
     (r"torture", "Torture"),
     (r"religious intoleran|defamation of religion|freedom of religion|religious hatred|religious site", "Religious intolerance"),
     (r"violence against women|against women and girls|female genital|harmful practices.{0,20}women|gender-based violence|domestic violence|rape and abuse of women|sexual exploitation and abuse", "Violence against women"),
-    (r"rights of the child|children and armed conflict|sale of children|recruitment.{0,25}child|abduction of children|attacks.{0,30}school|violence against children", "Children"),
+    (r"rights of the child|children and armed conflict|sale of children|recruitment.{0,25}child|abduction of children|attacks.{0,30}school|violence against children", "Abuses against children"),
     (r"\brefugee|internally displaced|displaced person", "Refugees & displacement"),
     (r"terroris|violent acts and activities that infringe", "Terrorism (no group named)"),
     (r"hostage", "Hostage-taking"),

@@ -770,6 +770,22 @@ viewBody model =
             [ text "Each dot is an ongoing armed conflict. Horizontal: cumulative deaths (log scale). "
             , text "Vertical: number of UN resolutions condemning the conflict — by default, any condemnation concerning the country (its government, armed groups within it, or an aggressor against it), determined by an LLM reading each resolution's condemnation clauses. Use \"Count\" to switch between condemnations of the state itself, acts in the country, or both."
             ]
+        , p [ A.style "margin" "0.2rem 0 0.6rem" ]
+            [ a
+                [ A.href "https://github.com/boxed/UN-condemns/issues"
+                , A.target "_blank"
+                , A.rel "noopener"
+                , A.style "display" "inline-block"
+                , A.style "font-size" "0.8rem"
+                , A.style "color" "#b35900"
+                , A.style "text-decoration" "none"
+                , A.style "border" "1px solid #e6c9a8"
+                , A.style "border-radius" "999px"
+                , A.style "padding" "2px 10px"
+                , A.style "background" "#fdf6ec"
+                ]
+                [ text "⚠ Spot a data problem? Report it on GitHub ↗" ]
+            ]
         , case model.state of
             Loading ->
                 p [] [ text "Loading…" ]

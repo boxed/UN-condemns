@@ -7105,6 +7105,7 @@ var $author$project$Main$update = F2(
 				}
 		}
 	});
+var $elm$html$Html$a = _VirtualDom_node('a');
 var $author$project$Main$ToggleAlt = {$: 9};
 var $elm$html$Html$div = _VirtualDom_node('div');
 var $elm$virtual_dom$VirtualDom$Normal = function (a) {
@@ -7344,7 +7345,6 @@ var $author$project$Main$barResolutions = F3(
 var $elm$core$Basics$negate = function (n) {
 	return -n;
 };
-var $elm$html$Html$a = _VirtualDom_node('a');
 var $elm$core$String$replace = F3(
 	function (before, after, string) {
 		return A2(
@@ -9713,6 +9713,35 @@ var $author$project$Main$viewBody = function (model) {
 					[
 						$elm$html$Html$text('Each dot is an ongoing armed conflict. Horizontal: cumulative deaths (log scale). '),
 						$elm$html$Html$text('Vertical: number of UN resolutions condemning the conflict — by default, any condemnation concerning the country (its government, armed groups within it, or an aggressor against it), determined by an LLM reading each resolution\'s condemnation clauses. Use \"Count\" to switch between condemnations of the state itself, acts in the country, or both.')
+					])),
+				A2(
+				$elm$html$Html$p,
+				_List_fromArray(
+					[
+						A2($elm$html$Html$Attributes$style, 'margin', '0.2rem 0 0.6rem')
+					]),
+				_List_fromArray(
+					[
+						A2(
+						$elm$html$Html$a,
+						_List_fromArray(
+							[
+								$elm$html$Html$Attributes$href('https://github.com/boxed/UN-condemns/issues'),
+								$elm$html$Html$Attributes$target('_blank'),
+								$elm$html$Html$Attributes$rel('noopener'),
+								A2($elm$html$Html$Attributes$style, 'display', 'inline-block'),
+								A2($elm$html$Html$Attributes$style, 'font-size', '0.8rem'),
+								A2($elm$html$Html$Attributes$style, 'color', '#b35900'),
+								A2($elm$html$Html$Attributes$style, 'text-decoration', 'none'),
+								A2($elm$html$Html$Attributes$style, 'border', '1px solid #e6c9a8'),
+								A2($elm$html$Html$Attributes$style, 'border-radius', '999px'),
+								A2($elm$html$Html$Attributes$style, 'padding', '2px 10px'),
+								A2($elm$html$Html$Attributes$style, 'background', '#fdf6ec')
+							]),
+						_List_fromArray(
+							[
+								$elm$html$Html$text('⚠ Spot a data problem? Report it on GitHub ↗')
+							]))
 					])),
 				function () {
 				var _v0 = model.h;
