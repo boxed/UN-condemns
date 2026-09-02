@@ -48,7 +48,7 @@ app loads at runtime.
 - **Collapse recurring series** (toggle, default off): the UN re-adopts the same
   resolution every year (Israel alone has ~6–8 annual resolutions — settlements,
   the Golan, Palestinian self-determination…). With this on, each recurring
-  series counts once instead of once-per-year, so Israel drops from ~198 to ~30
+  series counts once instead of once-per-year, so Israel drops from ~196 to ~30
   distinct resolutions and the ranking reflects *distinct* condemnations rather
   than annual repetition. An LLM assigns each resolution a canonical series
   title (per counted country/group); the detail panel then lists the series with
@@ -107,9 +107,12 @@ condemns Palestinian-side violence generically ("acts of terrorism", "rocket
 fire against Israeli civilian areas", "suicide bombings", the 7 October 2023
 attacks). A dedicated LLM pass reads every condemnation in the Israeli–
 Palestinian context and flags those condemning Palestinian-side acts; those count
-as condemnations of **Palestine** (~80, mostly the annual GA "peaceful settlement"
-resolutions and the HRC rocket-fire clauses). Its death toll is cumulative
-Palestinian fatalities since 1948.
+as condemnations of **Palestine** (~39, mostly the HRC "Also condemns the firing
+of rockets against Israeli civilian areas" clauses and the GA "peaceful
+settlement" years that name the suicide bombings or the rocket fire). Its death
+toll is cumulative Palestinian fatalities since 1948. A resolution whose only
+symmetric recital is "condemning all acts of violence and terror against
+civilians on both sides" does *not* count — see the corrections caveat below.
 
 | Axis | Source | How |
 | --- | --- | --- |
@@ -128,6 +131,20 @@ Palestinian fatalities since 1948.
   resolutions adopted *during its years* — narrowed by a place keyword
   (Gaza / Lebanon / Suez / Red Sea) so the concurrent 2023– wars don't all
   collect the same resolutions.
+- **Adjudicated corrections.** A precision audit re-read every condemnation
+  clause behind all 1,138 attributions and removed 292 the text does not
+  support. The mistakes came in fixed shapes, each repeating across a whole
+  annual series: a *symmetric* recital ("condemning all acts of violence and
+  terror against civilians on both sides") counted for both parties even though
+  it blames neither; the *other side's* condemnation counted for this one; an
+  act condemned with *no actor named*; a condemnation *referred to* rather than
+  made ("its resolution 111 (1956), which condemned …"); a *call on someone else
+  to condemn*; and "condemned" in the *judicial* sense (sentenced, not
+  censured). The verdicts, with a reason each, are the `NO_CONDEMNATION` and
+  `WRONG_TARGET` tables in `scrapers/classify.py`, applied inside the loaders so
+  the "Other" bucket and the group buckets follow. Palestine fell from 82 to 39
+  and Israel's state count from 181 to 161; 21 documents that never condemn
+  anything in their own voice now count for nobody at all.
 - **LLM judgement.** Condemnation targets are decided by an LLM reading the
   condemn-clauses (cached under `scrapers/.cache/classify*`). It is far more
   accurate than co-occurrence but not infallible. Resolutions condemning a
@@ -139,7 +156,13 @@ Palestinian fatalities since 1948.
   (the older PDFs are scanned images that need OCR), so historical Arab–Israeli
   wars (Six-Day, Yom Kippur, 1982 Lebanon) still show little/no GA signal.
   GA captures e.g. the ES-11 condemnations of Russia over Ukraine, which the
-  Security Council never passed due to the veto. On the human-rights side the
+  Security Council never passed due to the veto. The gText filename parser used
+  to drop every file the upstream repo names without an `A_RES_` prefix, which
+  cost the whole of session 75, plus `A/RES/77/268-297` and `A/RES/ES-11/6`; it
+  now reads 1,928 of the 1,929 English files (the one rejection is a French
+  document filed in the English directory). The 52 condemn-resolutions that
+  restores are in the corpus but not yet in `data.json`, which needs a full
+  classification run to pick them up. On the human-rights side the
   Council covers 2006– and the Commission 1993–2005; the Commission's earlier
   years (1946–1992, different document numbering) are not yet included. Use the
   year slider to focus on any window.

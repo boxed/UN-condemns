@@ -152,7 +152,8 @@ def merge_hrc():
 
 
 def load_hrc_targets():
-    return json.load(open(HRC_TARGETS)) if os.path.exists(HRC_TARGETS) else {}
+    raw = json.load(open(HRC_TARGETS)) if os.path.exists(HRC_TARGETS) else {}
+    return strip_false_positives(raw, "state")
 
 
 # --- Commission on Human Rights (the HRC's pre-2006 predecessor) -------------
@@ -201,7 +202,8 @@ def merge_chr():
 
 
 def load_chr_targets():
-    return json.load(open(CHR_TARGETS)) if os.path.exists(CHR_TARGETS) else {}
+    raw = json.load(open(CHR_TARGETS)) if os.path.exists(CHR_TARGETS) else {}
+    return strip_false_positives(raw, "state")
 
 
 def _load_verdicts():
@@ -280,15 +282,199 @@ def empty_symbols():
     return [s for s, v in full.items() if not v["chart"] and not v["other"] and not v["actors"]]
 
 
+# ---------------------------------------------------------------------------
+# Adjudicated false positives.
+#
+# The LLM passes are far more accurate than co-occurrence, but their mistakes
+# cluster into a handful of shapes, and each shape repeats across a whole annual
+# series of resolutions. Every entry below was checked by reading all of the
+# document's condemnation clauses. The table lives in code, not in .cache/, so
+# it survives a cache wipe and keeps its reasons with it.
+#
+# The mistake shapes:
+#   generic-symmetric  "condemning all acts of violence and terror against
+#                      civilians on both sides" blames nobody in particular, so
+#                      it is not a condemnation of either party.
+#   other-side-only    the only condemnation names the *other* party.
+#   state-unnamed      an act is condemned but never attributed to this state.
+#   referred           the condemnation is another body's, merely recalled or
+#                      noted ("its resolution 111 (1956), which condemned ...").
+#   call-to-condemn    someone else is urged to condemn; nothing is condemned.
+#   judicial-sense     "condemned" as in sentenced, not censured.
+#
+# NO_CONDEMNATION holds documents that never condemn in their own voice at all
+# (the last three shapes). Those count for nobody — not even "Other", since the
+# word "condemn" appearing in a recital is what put them there in the first
+# place. WRONG_TARGET holds documents that do condemn, just not this country in
+# this scope; they fall through to "Other" if nothing else claims them.
+
+NO_CONDEMNATION = {}
+WRONG_TARGET = {}  # (scope, symbol) -> {country: reason}
+
+
+def _no_cond(reason, *symbols):
+    for s in symbols:
+        NO_CONDEMNATION[s] = reason
+
+
+def _wrong(country, scopes, symbols, reason):
+    for sc in scopes:
+        for s in symbols:
+            WRONG_TARGET.setdefault((sc, s), {})[country] = reason
+
+
+# -- generic-symmetric / other-side-only: the Israeli-Palestinian series -----
+# Palestine's state and about lists are the same set (scrape.py builds both
+# from palestine_symbols), so an error here counts twice.
+_wrong("Palestine", ("state", "about"), [
+    "A/RES/57/127", "A/RES/58/99", "A/RES/59/124", "A/RES/60/107", "A/RES/61/119",
+    "A/RES/62/109", "A/RES/63/98", "A/RES/64/94", "A/RES/65/105", "A/RES/66/79",
+    "A/RES/67/121", "A/RES/68/83", "A/RES/69/93", "A/RES/70/90", "A/RES/71/98",
+    "A/RES/72/87",
+], "other-side-only: the Israeli-practices series condemns 'all acts of violence "
+   "... especially the excessive use of force by the Israeli occupying forces "
+   "against Palestinian civilians'. No Palestinian-side act is condemned.")
+_wrong("Palestine", ("state", "about"), [
+    "A/RES/70/89", "A/RES/71/97", "A/RES/72/86", "A/RES/73/98", "A/RES/76/82",
+    "A/RES/77/126", "A/RES/78/78", "A/RES/79/91", "A/RES/80/81",
+], "generic-symmetric: in the Israeli-settlements series the only Palestinian-side "
+   "hook is the recital 'Condemning acts of violence and terror against civilians "
+   "on both sides'; every named act is Israel's.")
+_wrong("Palestine", ("state", "about"), [
+    "A/RES/57/110", "A/RES/62/83", "A/RES/63/29", "A/RES/64/19", "A/RES/65/16",
+    "A/RES/66/17",
+], "generic-symmetric: the peaceful-settlement years whose 'both sides' recital "
+   "names no Palestinian act. The years that add 'including the suicide bombings' "
+   "or 'including the firing of rockets' are kept.")
+_wrong("Palestine", ("state", "about"), [
+    "E/CN.4/RES/1996/4", "E/CN.4/RES/1997/3", "E/CN.4/RES/1998/3",
+    "E/CN.4/RES/1999/7", "E/CN.4/RES/2000/8", "E/CN.4/RES/2001/8",
+], "generic-symmetric: 'condemns all acts of terrorism' with no actor and no act "
+   "located. The 2002-2004 texts, which condemn 'the indiscriminate terrorist "
+   "attacks over the past weeks', are kept.")
+_wrong("Palestine", ("state", "about"), [
+    "S/RES/332(1973)", "S/RES/347(1974)", "S/RES/1544(2004)", "S/RES/1860(2009)",
+    "S/RES/2334(2016)",
+], "generic-symmetric: 'all acts of violence' / 'all acts of terrorism'. Where "
+   "these resolutions do name a party it is Israel.")
+
+_wrong("Israel", ("state",), [
+    "A/RES/64/19", "A/RES/65/16", "A/RES/66/17", "A/RES/67/23", "A/RES/68/15",
+    "A/RES/69/23",
+], "generic-symmetric: the same 'both sides' recital, read the other way. Israel "
+   "is not named as an actor in any condemnation. (67/23-69/23 add 'including the "
+   "firing of rockets', which points at the other party.)")
+_wrong("Israel", ("state",), [
+    "E/CN.4/RES/1996/4", "E/CN.4/RES/1997/3", "E/CN.4/RES/1998/3",
+    "E/CN.4/RES/1999/7", "E/CN.4/RES/2000/8", "E/CN.4/RES/2001/8",
+    "E/CN.4/RES/2002/7", "E/CN.4/RES/2003/7", "E/CN.4/RES/2004/9",
+], "other-side-only: in the Commission series the condemn verb attaches to "
+   "terrorism / 'indiscriminate terrorist attacks'. Israeli practices appear under "
+   "'Expresses its grave concern at' and 'Calls upon the Government of Israel'.")
+_wrong("Israel", ("state",), ["A/RES/73/94", "A/RES/78/73", "A/RES/79/256"],
+   "state-unnamed: the UNRWA resolutions condemn the killing of Agency staff and "
+   "the destruction of UN installations without naming an actor ('by all sides').")
+_wrong("Palestine", ("state", "about"), ["A/RES/79/256"],
+   "state-unnamed: same UNRWA resolution, no party named.")
+_wrong("Israel", ("state",), ["S/RES/228(1966)"],
+   "referred: only reaffirms 'the previous resolutions ... condemning past "
+   "incidents of reprisal'; its own verb is Censures — the alt tier, not condemn.")
+
+# -- state-unnamed: the Chemical Weapons Convention resolutions --------------
+_wrong("Russia", ("state",), ["A/RES/73/45"],
+   "state-unnamed: 'Condemns ... that chemical weapons have since 2012 been used "
+   "in Iraq, Malaysia, the Syrian Arab Republic and the United Kingdom' lists "
+   "locations, not perpetrators; Russia is never named as the actor.")
+_wrong("Syria", ("state",), ["A/RES/68/45", "A/RES/70/41"],
+   "state-unnamed: the annual CWC resolutions condemn 'the use of chemical weapons "
+   "... by anyone under any circumstances'. Syria is not named as the actor.")
+
+# -- generic-symmetric: all-parties condemnations read as state condemnations -
+_wrong("Sudan", ("state",), ["S/RES/1574(2004)", "S/RES/1590(2005)"],
+   "generic-symmetric: 'all acts of violence ... by all parties' / 'by all sides "
+   "in Darfur'. Kept under `about`.")
+_wrong("Sudan", ("state",), ["S/RES/1706(2006)", "S/RES/1881(2009)"],
+   "referred: 'Reiterating its condemnation of all violations ... in Darfur' — a "
+   "recalled, unattributed condemnation. Kept under `about`.")
+_wrong("Philippines", ("state", "about"), ["A/HRC/RES/45/33"],
+   "generic-symmetric: the technical-cooperation resolution on the Philippines "
+   "deliberately does not condemn the state; 'Condemning all acts of intimidation "
+   "and reprisal, both online and offline' is the boilerplate reprisals recital.")
+
+# -- documents that do condemn, but an act in another country ----------------
+_wrong("Turkey", ("state",), ["S/RES/2646(2022)"],
+   "other-side-only: the own-voice condemnation is of an attack on an UNFICYP "
+   "vehicle. The Varosha condemnation is recalled from S/PRST/2021/13 and aimed at "
+   "'Turkish and Turkish Cypriot leaders'. S/RES/550 (1984), which does condemn "
+   "Turkey by name, is kept.")
+_wrong("Turkey", ("about",), ["S/RES/2674(2023)"],
+   "other-side-only: condemns 'any attack on UNFICYP and its personnel'; the "
+   "situation is Cyprus, not Turkey.")
+
+# -- referred / call-to-condemn / judicial-sense: no condemnation at all -----
+_no_cond("referred: 'Noting that the Sub-Commission ... condemned the continuing "
+         "violations of human rights in the Islamic Republic of Iran'. The body's "
+         "own verbs are Expresses concern / Calls upon.",
+         "A/RES/48/145", "A/RES/49/202", "A/RES/50/188",
+         "E/CN.4/RES/1993/62", "E/CN.4/RES/1994/73", "E/CN.4/RES/1996/84")
+_no_cond("call-to-condemn: 'deeply regrets the failure of the Government to condemn "
+         "the bounty offered for the assassination of Mr. Rushdie'.",
+         "E/CN.4/RES/1998/80")
+_no_cond("judicial-sense: the only occurrence is 'persons condemned in particular "
+         "for seeking to meet the Special Rapporteur' — sentenced, not censured.",
+         "E/CN.4/RES/1995/72", "E/CN.4/RES/1996/80")
+_no_cond("call-to-condemn: 'urges the Government of Myanmar and political leaders "
+         "to publicly condemn such discourse'.",
+         "A/HRC/RES/28/23")
+_no_cond("referred: recalls a Security Council press statement or an earlier "
+         "resolution that condemned attacks in Somalia; these texts do not "
+         "themselves condemn.",
+         "S/RES/885(1993)", "A/RES/57/154", "A/RES/58/115", "A/RES/59/218",
+         "A/HRC/RES/54/32")
+_no_cond("referred: 'Reaffirms the provisions of its resolution 294 (1971) "
+         "condemning the acts of violence and destruction perpetrated since 1963'.",
+         "S/RES/302(1971)")
+_no_cond("referred: 'recalling the Security Council Press Statement of 6 September "
+         "condemning violence in Tripoli'.",
+         "S/RES/2434(2018)")
+_no_cond("referred: UNFICYP renewals that only recall Presidential Statement "
+         "S/PRST/2021/13, 'which condemns the 20 July announcement'.",
+         "S/RES/2587(2021)", "S/RES/2618(2022)")
+_no_cond("call-to-condemn: the word appears in an obligation imposed on Iraq — 'to "
+         "condemn unequivocally and renounce all acts ... of terrorism'.",
+         "S/RES/687(1991)")
+_no_cond("referred: 'Welcoming recent statements by the Syrian authorities "
+         "condemning the violence in coastal and southern regions'.",
+         "A/RES/80/224")
+_no_cond("referred: only reaffirms 'resolution 111 (1956) ... which condemned "
+         "Israel military action'; its own verbs are Deplores / Determines. It "
+         "belongs in the alt tier, which the pipeline cannot reach because the "
+         "document contains the word 'condemn'.",
+         "S/RES/171(1962)")
+
+
+def strip_false_positives(mapping, scope):
+    """Drop adjudicated false positives from a symbol -> countries mapping."""
+    out = {}
+    for sym, countries in mapping.items():
+        if sym in NO_CONDEMNATION:
+            continue
+        bad = WRONG_TARGET.get((scope, sym), {})
+        out[sym] = [c for c in countries if c not in bad]
+    return out
+
+
 def load_targets():
-    return json.load(open(TARGETS)) if os.path.exists(TARGETS) else {}
+    raw = json.load(open(TARGETS)) if os.path.exists(TARGETS) else {}
+    return strip_false_positives(raw, "state")
 
 
 def load_alt_targets():
     """symbol -> chart countries denounced via deplore/denounce/censure."""
     if not os.path.exists(ALT_FULL):
         return {}
-    return {s: v["chart"] for s, v in json.load(open(ALT_FULL)).items() if v["chart"]}
+    raw = {s: v["chart"] for s, v in json.load(open(ALT_FULL)).items() if v["chart"]}
+    return {s: c for s, c in strip_false_positives(raw, "alt").items() if c}
 
 
 ABOUT_DIR = os.path.join(os.path.dirname(__file__), ".cache", "classify_about")
@@ -394,7 +580,7 @@ def load_about():
     for path in (ABOUT_FULL, CHR_ABOUT_FULL):
         if os.path.exists(path):
             out.update(json.load(open(path)))
-    return out
+    return strip_false_positives(out, "about")
 
 
 # Palestinian governing/armed entities — condemnations naming any of these count
@@ -478,7 +664,15 @@ def palestine_symbols():
         for s, v in json.load(open(ALT_FULL)).items():
             if any(_is_palestinian(x) for x in v.get("other", []) + v.get("actors", [])):
                 alt.add(s)
-    return {"state": sorted(state), "alt": sorted(alt)}
+
+    def keep(syms, scope):
+        return sorted(
+            s for s in syms
+            if s not in NO_CONDEMNATION
+            and "Palestine" not in WRONG_TARGET.get((scope, s), {})
+        )
+
+    return {"state": keep(state, "state"), "alt": keep(alt, "alt")}
 
 
 # Merge naming / spelling variants of the same condemned state so it shows as a
@@ -635,7 +829,10 @@ def other_groups(get_text):
             full.update(json.load(open(path)))
     groups = {}
     for s, v in full.items():
-        if v["chart"] or v["other"] or about.get(s) or s in pal:
+        if s in NO_CONDEMNATION:
+            continue  # never condemns anything in its own voice
+        bad = WRONG_TARGET.get(("state", s), {})
+        if [c for c in v["chart"] if c not in bad] or v["other"] or about.get(s) or s in pal:
             continue  # v["other"] -> already a non-charted-state bar
         c = corr.get(s)
         if isinstance(c, str) and c.startswith("@"):
@@ -713,11 +910,21 @@ def off_chart_symbols():
     strict = []
     for path in (FULL, HRC_FULL, CHR_FULL):
         if os.path.exists(path):
-            strict += [s for s, v in json.load(open(path)).items() if not v["chart"] and s not in pal]
+            for s, v in json.load(open(path)).items():
+                if s in NO_CONDEMNATION or s in pal:
+                    continue
+                bad = WRONG_TARGET.get(("state", s), {})
+                if not [c for c in v["chart"] if c not in bad]:
+                    strict.append(s)
     pal_alt = set(palestine_symbols()["alt"])
     alt = []
     if os.path.exists(ALT_FULL):
-        alt += [s for s, v in json.load(open(ALT_FULL)).items() if not v["chart"] and s not in pal_alt]
+        for s, v in json.load(open(ALT_FULL)).items():
+            if s in NO_CONDEMNATION or s in pal_alt:
+                continue
+            bad = WRONG_TARGET.get(("alt", s), {})
+            if not [c for c in v["chart"] if c not in bad]:
+                alt.append(s)
     return sorted(set(strict)), sorted(set(alt))
 
 
